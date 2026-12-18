@@ -1,0 +1,160 @@
+"""Run the existing private Spotify collector on a standard hosted runner.
+
+This wrapper publishes no private source or raw diagnostic logs. It validates
+each dataset separately and uses the existing conflict-safe snapshot publisher.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def run(repo, args, log, env=None):
+    with log.open("ab") as output:
+        return subprocess.run(
+            args, cwd=repo, env=env, stdout=output, stderr=output,
+            check=False,
+        ).returncode
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", *args], cwd=repo, check=True, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ).stdout.strip()
+
+
+def clean_ephemeral_checkout(repo):
+    # This checkout exists only for a disposable hosted-runner job.
+    git(repo, "reset", "--hard", "HEAD")
+    git(repo, "clean", "-fd", "--", "data/")
+
+
+def validate_snapshot(repo, kind, previous, report_date):
+    data = repo / "data"
+    current = read(data / f"{kind}.json")
+    if current["date"] != report_date or current["date"] <= previous["date"]:
+        raise ValueError("Not a new eligible reporting date")
+    tracks = current["tracks"]
+    expected = {tid for release in read(data / "catalog.json")[kind] for tid in release["tracks"]}
+    if not expected or not expected.issubset(tracks):
+        raise ValueError("Expected track IDs are missing")
+    if previous.get("source") != "historical spreadsheet" and not set(previous["tracks"]).issubset(tracks):
+        raise ValueError("Previously tracked IDs disappeared")
+    if any(type(count) is not int or count < 0 for count in tracks.values()):
+        raise ValueError("Invalid stream total")
+    unavailable = set(current.get("unavailable_tracks", []))
+    if unavailable != {tid for tid, count in tracks.items() if count == 0}:
+        raise ValueError("Unavailable counts must be explicitly annotated")
+    positive = sum(tracks[tid] > 0 for tid in expected)
+    if positive * 10 < len(expected) * 9:
+        raise ValueError("More than 10% of expected counts are unavailable; retry instead")
+    archive = data / "history" / kind / f"{kind}-{report_date}.json"
+    if read(archive) != current:
+        raise ValueError("Dated history differs from latest snapshot")
+    return positive, len(expected)
+
+
+def install_no_ci_hook(repo):
+    # GitHub recognizes [skip ci] anywhere in a commit message; Pages only
+    # skips builds for a prefix, so append it as a trailer, not a prefix.
+    hooks = Path(git(repo, "rev-parse", "--absolute-git-dir")) / "collector-hooks"
+    hooks.mkdir(exist_ok=True)
+    commit_msg = hooks / "commit-msg"
+    commit_msg.write_text("#!/bin/sh\nprintf '\\n[skip ci]\\n' >> \"$1\"\n", encoding="utf-8")
+    commit_msg.chmod(0o700)
+    git(repo, "config", "core.hooksPath", str(hooks))
+    git(repo, "config", "user.name", "github-actions[bot]")
+    git(repo, "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+
+
+def publish(repo, kind, previous_date, report_date, log):
+    git(repo, "add", "--", "data/")
+    files = git(repo, "diff", "--cached", "--name-only").splitlines()
+    old_archive = f"data/history/{kind}/{kind}-{previous_date}.json"
+    new_archive = f"data/history/{kind}/{kind}-{report_date}.json"
+    allowed = {f"data/{kind}.json", "data/catalog.json", "data/manifest.json", "data/state.json", new_archive, old_archive}
+    if not files or not set(files).issubset(allowed):
+        raise ValueError("Unexpected change outside the scoped snapshot files")
+    if old_archive in files:
+        status = git(repo, "diff", "--cached", "--name-status", "--", old_archive)
+        if not status.startswith("A\t"):
+            raise ValueError("An existing older snapshot must not be overwritten")
+    if run(repo, [sys.executable, "tools/publish_snapshots.py"], log):
+        raise RuntimeError("Conflict-safe publication failed")
+
+
+def collect(repo, kind, publish_enabled, report_date, log):
+    previous = read(repo / "data" / f"{kind}.json")
+    if previous["date"] >= report_date:
+        print(f"{kind}: {report_date} already saved; no collection necessary", flush=True)
+        return True
+    try:
+        original_catalog = read(repo / "data/catalog.json")
+        if run(repo, [sys.executable, "tools/catalog.py"], log):
+            raise RuntimeError("Catalog generation failed")
+        if original_catalog == read(repo / "data/catalog.json"):
+            git(repo, "restore", "--", "data/catalog.json")
+        env = os.environ.copy()
+        env["FORCE_COLLECT"] = "false"
+        env["COLLECTOR_CLASSPATH"] = (repo / "classpath.txt").read_text().strip()
+        code = run(repo, [sys.executable, "tools/pipeline.py", kind], log, env)
+        if code == 10:
+            print(f"{kind}: Spotify has not refreshed; retry on the next hourly check", flush=True)
+            return True
+        if code:
+            raise RuntimeError("Collector did not complete")
+        snapshot = read(repo / "data" / f"{kind}.json")
+        if snapshot["date"] == previous["date"]:
+            print(f"{kind}: no new verified reporting date; retry hourly", flush=True)
+            return True
+        verified, total = validate_snapshot(repo, kind, previous, report_date)
+        if run(repo, [sys.executable, "tools/validate_song_data.py"], log):
+            raise RuntimeError("Private snapshot validator rejected collection")
+        if publish_enabled:
+            publish(repo, kind, previous["date"], report_date, log)
+            persisted = read(repo / "data" / f"{kind}.json")
+            if persisted["date"] < report_date:
+                raise RuntimeError("Published date was not verified")
+            print(f"{kind}: published {report_date}, {verified}/{total} exact counts", flush=True)
+        else:
+            print(f"{kind}: dry-run validation passed for {report_date}, {verified}/{total} exact counts; not published", flush=True)
+        return True
+    except Exception as exc:
+        # Only known, fixed validation errors reach the public log.
+        print(f"::warning::{kind}: collection or validation failed ({type(exc).__name__}); prior data preserved, retry hourly", flush=True)
+        return False
+    finally:
+        clean_ephemeral_checkout(repo)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("repository", type=Path)
+    ap.add_argument("--publish", action="store_true")
+    args = ap.parse_args()
+    repo = args.repository.resolve()
+    sys.path.insert(0, str(repo / "tools"))
+    from reporting_window import available_reporting_date
+    if args.publish:
+        install_no_ci_hook(repo)
+    target = available_reporting_date(dt.datetime.now(dt.timezone.utc)).isoformat()
+    all_ok = True
+    with tempfile.TemporaryDirectory(prefix="spotify-private-log-") as directory:
+        for kind in ("group", "solo"):
+            log = Path(directory) / f"{kind}.log"
+            all_ok = collect(repo, kind, args.publish, target, log) and all_ok
+    if not all_ok:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
