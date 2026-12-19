@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '0 * * * *'
       timezone: 'America/New_York'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/collect.yml'
   workflow_dispatch:
     inputs:
       publish:
@@ -76,7 +80,7 @@ jobs:
       - name: Collect and verify the due reporting date
         if: steps.gate.outputs.run == 'true'
         env:
-          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         shell: bash
