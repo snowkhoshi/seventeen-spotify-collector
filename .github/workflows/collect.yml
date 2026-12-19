@@ -1,0 +1,89 @@
+name: Daily Spotify stream snapshots (hosted)
+on:
+  schedule:
+    - cron: '0 * * * *'
+      timezone: 'America/New_York'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a verified new reporting date (uncheck for a dry run)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spotify-hosted-streams
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check authorization
+        id: auth
+        env:
+          PRIVATE_TOKEN: ${{ secrets.SVT_PRIVATE_REPO_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$PRIVATE_TOKEN" ]; then
+            echo "::error::Add SVT_PRIVATE_REPO_TOKEN to the repository Actions secrets."
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          path: runner
+          persist-credentials: false
+      - name: Check out the private collector
+        uses: actions/checkout@v5
+        with:
+          repository: snowkhoshi/svt-spotify
+          ref: main
+          token: ${{ secrets.SVT_PRIVATE_REPO_TOKEN }}
+          path: private
+          sparse-checkout: |
+            data
+            src
+            tools
+          persist-credentials: true
+          fetch-depth: 1
+      - name: Check the reporting-date gate
+        working-directory: private
+        id: gate
+        run: |
+          if ! python3 tools/gate.py >> "$GITHUB_OUTPUT" 2>"$RUNNER_TEMP/gate-private.log"; then
+            echo "::error::The reporting date check failed."
+            exit 1
+          fi
+          echo "Private repository access authorized; reporting date check completed."
+      - uses: actions/setup-java@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install browser collector dependencies
+        if: steps.gate.outputs.run == 'true'
+        working-directory: private
+        run: |
+          google-chrome --version
+          if ! mvn -q dependency:build-classpath -Dmdep.outputFile=classpath.txt > "$RUNNER_TEMP/mvn-private.log" 2>&1; then
+            echo "::error::Dependency setup failed."
+            exit 1
+          fi
+      - name: Collect and verify the due reporting date
+        if: steps.gate.outputs.run == 'true'
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          args=()
+          if [ "$PUBLISH" = "true" ]; then args+=(--publish); fi
+          python3 runner/tools/run_due.py private "${args[@]}"
+      - name: Both reporting dates are current
+        if: steps.gate.outputs.run == 'false'
+        run: echo "Both reporting dates are current; no browser collection necessary."
