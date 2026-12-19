@@ -1,12 +1,13 @@
 name: Daily Spotify stream snapshots (hosted)
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '0 18 * * *'
       timezone: 'America/New_York'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/collect.yml'
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       publish:
@@ -16,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: spotify-hosted-streams
@@ -24,8 +26,12 @@ concurrency:
 jobs:
   collect:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    outputs:
+      current: ${{ steps.final_gate.outputs.current }}
     steps:
       - name: Check authorization
         id: auth
@@ -91,3 +97,53 @@ jobs:
       - name: Both reporting dates are current
         if: steps.gate.outputs.run == 'false'
         run: echo "Both reporting dates are current; no browser collection necessary."
+
+      - name: Verify both reporting dates reached the repository
+        id: final_gate
+        if: always()
+        working-directory: private
+        shell: bash
+        run: |
+          if ! git fetch origin main > "$RUNNER_TEMP/verify-private.log" 2>&1 ||
+             ! git reset --hard origin/main >> "$RUNNER_TEMP/verify-private.log" 2>&1; then
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not confirm persisted dates; retries remain enabled."
+            exit 0
+          fi
+          if python3 tools/gate.py > "$RUNNER_TEMP/final-gate.txt" 2>"$RUNNER_TEMP/final-gate.log" &&
+             grep -qx 'run=false' "$RUNNER_TEMP/final-gate.txt"; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "Group and solo reporting dates are both current."
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "At least one reporting date is still pending."
+          fi
+
+  retry_control:
+    name: Enable retries only while a report is pending
+    needs: collect
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Set hourly retry workflow state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ needs.collect.outputs.current }}
+        shell: bash
+        run: |
+          operation=enable
+          expected=active
+          if [ "$CURRENT" = "true" ]; then
+            operation=disable
+            expected=disabled_manually
+          fi
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/retry.yml/$operation"
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/retry.yml" --jq '.state')"
+          if [ "$state" != "$expected" ]; then
+            echo "::error::Unexpected retry workflow state: $state"
+            exit 1
+          fi
+          echo "Hourly retry workflow: $state"
