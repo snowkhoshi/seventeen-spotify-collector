@@ -3,10 +3,6 @@ on:
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/collect.yml'
   workflow_call:
     inputs:
       publish:
