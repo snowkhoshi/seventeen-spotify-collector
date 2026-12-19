@@ -1,0 +1,17 @@
+name: Spotify hourly retry (only when pending)
+on:
+  schedule:
+    - cron: '0 0-17,19-23 * * *'
+      timezone: 'America/New_York'
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  retry:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/collect.yml
+    with:
+      publish: true
+    secrets: inherit
