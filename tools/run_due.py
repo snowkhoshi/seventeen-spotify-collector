@@ -77,14 +77,16 @@ def validate_snapshot(repo, kind, previous, report_date):
 
 
 def install_no_ci_hook(repo):
-    # GitHub recognizes [skip ci] anywhere in a commit message; Pages only
-    # skips builds for a prefix, so append it as a trailer, not a prefix.
+    # GitHub supports the skip-checks trailer to bypass private push workflows.
+    # Cloudflare skipped the [skip ci] marker even at the end of the message.
+    # Preserve two empty lines before the GitHub-specific trailer instead.
     hooks = Path(git(repo, "rev-parse", "--absolute-git-dir")) / "collector-hooks"
     hooks.mkdir(exist_ok=True)
     commit_msg = hooks / "commit-msg"
-    commit_msg.write_text("#!/bin/sh\nprintf '\\n[skip ci]\\n' >> \"$1\"\n", encoding="utf-8")
+    commit_msg.write_text("#!/bin/sh\nprintf '\\n\\nskip-checks: true\\n' >> \"$1\"\n", encoding="utf-8")
     commit_msg.chmod(0o700)
     git(repo, "config", "core.hooksPath", str(hooks))
+    git(repo, "config", "commit.cleanup", "verbatim")
     git(repo, "config", "user.name", "github-actions[bot]")
     git(repo, "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
 
