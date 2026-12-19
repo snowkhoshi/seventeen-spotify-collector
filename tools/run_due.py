@@ -32,9 +32,13 @@ def git(repo, *args):
     ).stdout.strip()
 
 
-def clean_ephemeral_checkout(repo):
+def clean_ephemeral_checkout(repo, publish_enabled):
     # This checkout exists only for a disposable hosted-runner job.
-    git(repo, "reset", "--hard", "HEAD")
+    if publish_enabled:
+        git(repo, "fetch", "origin", "main")
+        git(repo, "reset", "--hard", "origin/main")
+    else:
+        git(repo, "reset", "--hard", "HEAD")
     git(repo, "clean", "-fd", "--", "data/")
 
 
@@ -44,7 +48,8 @@ def validate_snapshot(repo, kind, previous, report_date):
     if current["date"] != report_date or current["date"] <= previous["date"]:
         raise ValueError("Not a new eligible reporting date")
     tracks = current["tracks"]
-    expected = {tid for release in read(data / "catalog.json")[kind] for tid in release["tracks"]}
+    releases = read(data / "catalog.json")[kind]
+    expected = {tid for release in releases for tid in release["tracks"]}
     if not expected or not expected.issubset(tracks):
         raise ValueError("Expected track IDs are missing")
     if previous.get("source") != "historical spreadsheet" and not set(previous["tracks"]).issubset(tracks):
@@ -57,6 +62,14 @@ def validate_snapshot(repo, kind, previous, report_date):
     positive = sum(tracks[tid] > 0 for tid in expected)
     if positive * 10 < len(expected) * 9:
         raise ValueError("More than 10% of expected counts are unavailable; retry instead")
+    # Do not accept an entire member or unit being missing, even if the
+    # overall completion rate remains above the threshold.
+    artist_tracks = {}
+    for release in releases:
+        artist_tracks.setdefault(release["artist"], set()).update(release["tracks"])
+    for ids in artist_tracks.values():
+        if not any(tracks[tid] > 0 for tid in ids):
+            raise ValueError("An entire artist is unavailable; retry instead")
     archive = data / "history" / kind / f"{kind}-{report_date}.json"
     if read(archive) != current:
         raise ValueError("Dated history differs from latest snapshot")
@@ -133,7 +146,7 @@ def collect(repo, kind, publish_enabled, report_date, log):
         print(f"::warning::{kind}: collection or validation failed ({type(exc).__name__}); prior data preserved, retry hourly", flush=True)
         return False
     finally:
-        clean_ephemeral_checkout(repo)
+        clean_ephemeral_checkout(repo, publish_enabled)
 
 
 def main():
