@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
+    # GitHub schedules at minute zero can be delayed. A staggered backup is
+    # harmless: the same reporting-date gate skips completed reports.
+    - cron: '11 18 * * *'
+      timezone: 'America/New_York'
     - cron: '13 19 * * *'
       timezone: 'America/New_York'
   workflow_call:
