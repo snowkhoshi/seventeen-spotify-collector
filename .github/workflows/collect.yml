@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
+    - cron: '13 19 * * *'
+      timezone: 'America/New_York'
   workflow_call:
     inputs:
       publish:
@@ -64,18 +66,19 @@ jobs:
         working-directory: private
         id: gate
         run: |
-          if ! python3 tools/gate.py >> "$GITHUB_OUTPUT" 2>"$RUNNER_TEMP/gate-private.log"; then
+          if ! python3 tools/gate.py >> "$GITHUB_OUTPUT" 2>"$RUNNER_TEMP/gate-private.log" ||
+             ! python3 tools/solo_followers_due.py >> "$GITHUB_OUTPUT" 2>>"$RUNNER_TEMP/gate-private.log"; then
             echo "::error::The reporting date check failed."
             exit 1
           fi
           echo "Private repository access authorized; reporting date check completed."
       - uses: actions/setup-java@v5
-        if: steps.gate.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' || steps.gate.outputs.due == 'true'
         with:
           distribution: temurin
           java-version: '17'
       - name: Install browser collector dependencies
-        if: steps.gate.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' || steps.gate.outputs.due == 'true'
         working-directory: private
         run: |
           google-chrome --version
@@ -84,7 +87,7 @@ jobs:
             exit 1
           fi
       - name: Collect and verify the due reporting date
-        if: steps.gate.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' || steps.gate.outputs.due == 'true'
         env:
           PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
@@ -95,8 +98,8 @@ jobs:
           if [ "$PUBLISH" = "true" ]; then args+=(--publish); fi
           python3 runner/tools/run_due.py private "${args[@]}"
       - name: Both reporting dates are current
-        if: steps.gate.outputs.run == 'false'
-        run: echo "Both reporting dates are current; no browser collection necessary."
+        if: steps.gate.outputs.run == 'false' && steps.gate.outputs.due == 'false'
+        run: echo "Stream and follower reporting dates are current; no browser collection necessary."
 
       - name: Verify both reporting dates reached the repository
         id: final_gate
@@ -111,9 +114,11 @@ jobs:
             exit 0
           fi
           if python3 tools/gate.py > "$RUNNER_TEMP/final-gate.txt" 2>"$RUNNER_TEMP/final-gate.log" &&
-             grep -qx 'run=false' "$RUNNER_TEMP/final-gate.txt"; then
+             grep -qx 'run=false' "$RUNNER_TEMP/final-gate.txt" &&
+             python3 tools/solo_followers_due.py > "$RUNNER_TEMP/final-followers.txt" 2>>"$RUNNER_TEMP/final-gate.log" &&
+             grep -qx 'due=false' "$RUNNER_TEMP/final-followers.txt"; then
             echo "current=true" >> "$GITHUB_OUTPUT"
-            echo "Group and solo reporting dates are both current."
+            echo "Group, solo and follower reporting windows are current."
           else
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "At least one reporting date is still pending."
