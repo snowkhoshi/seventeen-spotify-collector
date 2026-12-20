@@ -150,6 +150,16 @@ jobs:
             operation=disable
             expected=disabled_manually
           fi
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/retry.yml" --jq '.state')"
+          # A workflow already in the requested state must not be toggled again.
+          if [ "$operation" = "disable" ] && [[ "$state" == disabled* ]]; then
+            echo "Hourly retry workflow already disabled: $state"
+            exit 0
+          fi
+          if [ "$state" = "$expected" ]; then
+            echo "Hourly retry workflow already $state"
+            exit 0
+          fi
           gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/retry.yml/$operation"
           state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/retry.yml" --jq '.state')"
           if [ "$state" != "$expected" ]; then
