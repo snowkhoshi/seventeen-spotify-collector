@@ -1,5 +1,10 @@
 name: Daily Spotify stream snapshots (hosted)
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/collect.yml
+      - tools/run_due.py
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
