@@ -6,12 +6,12 @@ The public, hosted GitHub Actions scheduler for SEVENTEEN Spotify statistics. Th
 
 | Workflow | Timing | Purpose |
 | --- | --- | --- |
-| `collect.yml` | **6:00 PM America/New_York every day** | Check previous-day group/solo streaming reports and the current follower reporting window. |
+| `collect.yml` | **6:00 PM America/New_York every day**, with a gated 7:00 PM recovery check | Check previous-day group/solo streaming reports and the current follower reporting window. |
 | `retry.yml` | **Every hour, only while pending**, including after midnight | Retry only datasets/profiles still missing verified data. Disabled automatically when all are current. |
 | `check.yml` | Relevant source pushes or manual dispatch | Local syntax and unit tests only; no production secrets or publishing. |
 | `smoke.yml` | Manual dispatch or changes to the smoke workflow | Verify two exact public counters; never publish. |
 
-Schedules follow Eastern daylight-saving time. GitHub-hosted cron jobs may start a few minutes late. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed; no scheduled collection runs in the private repository.
+Schedules follow Eastern daylight-saving time. GitHub-hosted cron jobs may start a few minutes late. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed. If GitHub misses that trigger while hourly retries are disabled, the 7 PM recovery check can re-enable them. Both use the same independent reporting gates and skip browser collection when the dates are current. No scheduled collection runs in the private repository.
 
 ## Source
 
