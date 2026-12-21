@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
+    # If GitHub misses the primary event while hourly retries are disabled,
+    # run the same reporting gate one hour later. Current dates skip collection.
+    - cron: '0 19 * * *'
+      timezone: 'America/New_York'
   workflow_call:
     inputs:
       publish:
