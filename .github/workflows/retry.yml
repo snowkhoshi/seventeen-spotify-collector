@@ -1,4 +1,4 @@
-name: Spotify hourly retry (only when pending)
+name: Spotify hourly retry — pending data only
 on:
   schedule:
     - cron: '0 0-17,19-23 * * *'

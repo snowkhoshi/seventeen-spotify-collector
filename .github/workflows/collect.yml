@@ -1,18 +1,7 @@
-name: Daily Spotify stream snapshots (hosted)
+name: Spotify daily collection — 6 PM Eastern
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/collect.yml
-      - tools/run_due.py
   schedule:
     - cron: '0 18 * * *'
-      timezone: 'America/New_York'
-    # GitHub schedules at minute zero can be delayed. A staggered backup is
-    # harmless: the same reporting-date gate skips completed reports.
-    - cron: '11 18 * * *'
-      timezone: 'America/New_York'
-    - cron: '13 19 * * *'
       timezone: 'America/New_York'
   workflow_call:
     inputs:
@@ -71,10 +60,14 @@ jobs:
             tools
           persist-credentials: true
           fetch-depth: 1
-      - name: Check the reporting-date gate
+      - name: Check 6 PM Eastern reporting windows
         working-directory: private
         id: gate
         run: |
+          if ! python3 tools/test_reporting_window.py > "$RUNNER_TEMP/reporting-tests.log" 2>&1; then
+            echo "::error::Private reporting-window tests failed."
+            exit 1
+          fi
           if ! python3 tools/gate.py >> "$GITHUB_OUTPUT" 2>"$RUNNER_TEMP/gate-private.log" ||
              ! python3 tools/solo_followers_due.py >> "$GITHUB_OUTPUT" 2>>"$RUNNER_TEMP/gate-private.log"; then
             echo "::error::The reporting date check failed."
@@ -106,11 +99,11 @@ jobs:
           args=()
           if [ "$PUBLISH" = "true" ]; then args+=(--publish); fi
           python3 runner/tools/run_due.py private "${args[@]}"
-      - name: Both reporting dates are current
+      - name: All reporting windows are current
         if: steps.gate.outputs.run == 'false' && steps.gate.outputs.due == 'false'
         run: echo "Stream and follower reporting dates are current; no browser collection necessary."
 
-      - name: Verify both reporting dates reached the repository
+      - name: Verify the committed stream and follower reporting windows
         id: final_gate
         if: always()
         working-directory: private
@@ -127,10 +120,10 @@ jobs:
              python3 tools/solo_followers_due.py > "$RUNNER_TEMP/final-followers.txt" 2>>"$RUNNER_TEMP/final-gate.log" &&
              grep -qx 'due=false' "$RUNNER_TEMP/final-followers.txt"; then
             echo "current=true" >> "$GITHUB_OUTPUT"
-            echo "Group, solo and follower reporting windows are current."
+            echo "Group, solo and follower reporting windows are current." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "At least one reporting date is still pending."
+            echo "At least one reporting window is still pending; hourly retry stays enabled." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
   retry_control:

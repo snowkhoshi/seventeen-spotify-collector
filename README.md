@@ -1,12 +1,28 @@
-# seventeen-spotify-collector
+# SEVENTEEN Spotify collector
 
-Hosted collection for SEVENTEEN Spotify stats. The website source, existing collector implementation and historical data remain in the separate private repository.
+The public, hosted GitHub Actions scheduler for SEVENTEEN Spotify statistics. The website implementation, private collector code, all credentials, and saved history remain in `snowkhoshi/svt-spotify`. No private files, raw logs, stream snapshots or tokens are published here.
 
-- Hosted-runner smoke test: reads two public Spotify track pages, verifies exact numeric counts, and never publishes a snapshot.
-- Production: once daily at 6 PM America/New_York. The daily job enables the separate `retry.yml` hourly schedule only if either dataset is still pending. After both reporting dates are verified on the private main branch, the retry workflow is disabled through GitHub's Actions API until another daily run needs it. Already-current datasets and unchanged first-track probes skip the full scan. No runner sleeps between attempts.
-- Production checkout uses a repository-scoped Actions secret, `SVT_PRIVATE_REPO_TOKEN`. No credentials are committed here.
-- The scheduled publisher requires the repository-scoped secret; without that secret it cannot access or publish any private data. After authorization, the 6 PM daily run or an enabled retry collects the reporting date. The previous runner remains a fallback until hosted publishing has been verified.
+## Automation (New York local time)
 
-Manual runs are available from the Daily Spotify stream snapshots workflow. Only verified, date-eligible snapshots can publish; skipped or incomplete scans preserve the previously saved date.
+| Workflow | Timing | Purpose |
+| --- | --- | --- |
+| `collect.yml` | **6:00 PM America/New_York every day** | Check previous-day group/solo streaming reports and the current follower reporting window. |
+| `retry.yml` | **Every hour, only while pending**, including after midnight | Retry only datasets/profiles still missing verified data. Disabled automatically when all are current. |
+| `check.yml` | Relevant source pushes or manual dispatch | Local syntax and unit tests only; no production secrets or publishing. |
+| `smoke.yml` | Manual dispatch or changes to the smoke workflow | Verify two exact public counters; never publish. |
 
-All public workflows are limited to scheduled, manual or trusted main-branch events; no pull-request workflow receives production credentials.
+Schedules follow Eastern daylight-saving time. GitHub-hosted cron jobs may start a few minutes late. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed; no scheduled collection runs in the private repository.
+
+## Source
+
+- `tools/run_due.py` — thin entry point; check followers and each stream dataset independently.
+- `tools/collector_runtime.py` — disposable checkout, Git publishing identity, and private log execution.
+- `tools/stream_snapshots.py` — exact snapshot validation and scoped publication.
+- `tools/follower_snapshots.py` — independent exact-profile observations and safe publication.
+- `tests/` — regression tests without private data.
+
+The production workflow checks out private `main` using the existing repository-scoped `SVT_PRIVATE_REPO_TOKEN` Actions secret. It never grants secrets to pull requests or uploads private diagnostic artifacts. The private repository's date gate and conflict-safe publisher remain authoritative. Cloudflare builds the website from private `main` after verified data is committed.
+
+A green run may mean no fresh data was available or all windows were already current. Check the final reporting-window gate and the committed dates. Never assign live counts to an older missing date.
+
+To run a manual check, select the daily workflow and **Run workflow**. Uncheck publish for a dry run; it will not commit data or change hourly retry state.
