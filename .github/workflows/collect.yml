@@ -1,11 +1,15 @@
 name: Spotify daily collection — 6 PM Eastern
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/collect.yml'
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
     # If GitHub misses the primary event while hourly retries are disabled,
-    # run the same reporting gate one hour later. Current dates skip collection.
-    - cron: '0 19 * * *'
+    # use a staggered fallback outside GitHub's busiest minute. Current dates skip collection.
+    - cron: '11 18 * * *'
       timezone: 'America/New_York'
   workflow_call:
     inputs:
