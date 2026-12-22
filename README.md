@@ -11,7 +11,7 @@ The public, hosted GitHub Actions scheduler for SEVENTEEN Spotify statistics. Th
 | `check.yml` | Relevant source pushes or manual dispatch | Local syntax and unit tests only; no production secrets or publishing. |
 | `smoke.yml` | Manual dispatch or changes to the smoke workflow | Verify two exact public counters; never publish. |
 
-Schedules follow Eastern daylight-saving time. GitHub-hosted cron jobs may start a few minutes late. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed. If GitHub misses that trigger while hourly retries are disabled, the 6:11 PM recovery check can re-enable them. A change to the production schedule on main also runs one immediate due-date check; unrelated pushes do not trigger collection. Both scheduled times use the same independent reporting gates and skip browser collection when the dates are current. No scheduled collection runs in the private repository.
+Schedules follow Eastern daylight-saving time. GitHub-hosted cron jobs may start a few minutes late. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed. If GitHub misses that trigger while hourly retries are disabled, the 6:11 PM recovery check can re-enable them. Production collection is schedule-only or manually dispatched; unrelated or workflow-source pushes do not trigger it. Both scheduled times use the same independent reporting gates and skip browser collection when the dates are current. No scheduled collection runs in the private repository.
 
 ## Source
 
