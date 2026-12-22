@@ -1,9 +1,5 @@
 name: Spotify daily collection — 6 PM Eastern
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/collect.yml'
   schedule:
     - cron: '0 18 * * *'
       timezone: 'America/New_York'
