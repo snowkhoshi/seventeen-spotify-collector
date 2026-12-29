@@ -1,7 +1,7 @@
 name: Spotify hourly retry — pending data only
 on:
   schedule:
-    - cron: '0 0-17,19-23 * * *'
+    - cron: '17 0-17,19-23 * * *'
       timezone: 'America/New_York'
 
 permissions:

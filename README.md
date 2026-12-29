@@ -6,12 +6,16 @@ The public, hosted GitHub Actions scheduler for SEVENTEEN Spotify statistics. Th
 
 | Workflow | Timing | Purpose |
 | --- | --- | --- |
-| `collect.yml` | **6:00 PM America/New_York every day**, with a gated 6:11 PM recovery check | Check previous-day group/solo streaming reports and the current follower reporting window. |
-| `retry.yml` | **Every hour, only while pending**, including after midnight | Retry only datasets/profiles still missing verified data. Disabled automatically when all are current. |
+| `collect.yml` | **6:00 PM America/New_York every day**, with gated 6:11, 7:23 and 10:23 PM recovery checks | Check previous-day group/solo streaming reports and the current follower reporting window. |
+| `retry.yml` | **At minute :17 each hour, only while pending**, including after midnight | Retry only datasets/profiles still missing verified data. Disabled automatically when all are current. |
 | `check.yml` | Relevant source pushes or manual dispatch | Local syntax and unit tests only; no production secrets or publishing. |
 | `smoke.yml` | Manual dispatch or changes to the smoke workflow | Verify two exact public counters; never publish. |
 
-Schedules follow Eastern daylight-saving time. GitHub-hosted cron jobs may start a few minutes late. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed. If GitHub misses that trigger while hourly retries are disabled, the 6:11 PM recovery check can re-enable them. Production collection is schedule-only or manually dispatched; unrelated or workflow-source pushes do not trigger it. Both scheduled times use the same independent reporting gates and skip browser collection when the dates are current. No scheduled collection runs in the private repository.
+Schedules follow Eastern daylight-saving time. GitHub-hosted cron events can be delayed significantly or dropped; the additional gated recovery windows remain scheduled independently of the pending-only retry workflow. No job waits or sleeps for an hour between attempts. The 6 PM run re-enables retries when needed. If GitHub misses that trigger while hourly retries are disabled, any scheduled recovery check can re-enable them. Production collection can additionally be triggered by a manually dispatched run or a narrow main-branch push to `.github/collector-wake.json`; unrelated and workflow-source-only pushes do not trigger it. All trigger paths use the same independent reporting gates, shared workflow concurrency, and skip browser collection when the dates are current. No scheduled collection runs in the private repository.
+
+## Independent watchdog wake
+
+If a reporting date is still due and the latest collector runs have no `requested`, `waiting`, `pending`, `queued`, or `in_progress` run, an authorized maintainer automation may update only `.github/collector-wake.json` on `main`. The public marker contains only `reporting_date` (ISO calendar day), `requested_at` (UTC timestamp), and a short operational `reason`. It grants no credentials or access; the collector never executes or reads its contents. Never write a second marker during the same hour, while a run is active, or once all reporting windows are current. The authoritative reporting dates and fresh-counter checks remain inside the private collector.
 
 ## Source
 

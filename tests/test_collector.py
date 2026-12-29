@@ -12,16 +12,27 @@ from stream_snapshots import validate_snapshot
 
 
 class ScheduleTests(unittest.TestCase):
-    def test_production_schedule_and_no_push_collection(self):
+    def test_production_schedule_and_narrow_watchdog_wake(self):
         daily = (ROOT / ".github/workflows/collect.yml").read_text()
         trigger = daily.split("permissions:", 1)[0]
         self.assertIn("cron: '0 18 * * *'", trigger)
         self.assertIn("timezone: 'America/New_York'", trigger)
-        self.assertNotIn("push:", trigger)
+        self.assertIn("  push:\n    branches: [main]\n    paths:\n      - '.github/collector-wake.json'\n", trigger)
+        self.assertEqual(trigger.count("push:"), 1)
+        self.assertNotIn("'.github/workflows/**'", trigger)
         self.assertIn("cron: '11 18 * * *'", trigger)
-        self.assertEqual(trigger.count("cron:"), 2)
+        self.assertIn("cron: '23 19,22 * * *'", trigger)
+        self.assertEqual(trigger.count("cron:"), 3)
+        self.assertIn("group: spotify-hosted-streams", daily)
+        self.assertIn("cancel-in-progress: false", daily)
+        self.assertIn("if: github.ref == 'refs/heads/main'", daily)
+        self.assertIn("if: steps.gate.outputs.run == 'true' || steps.gate.outputs.due == 'true'", daily)
+        self.assertIn("if: steps.gate.outputs.run == 'false' && steps.gate.outputs.due == 'false'", daily)
+        self.assertIn("python3 tools/gate.py", daily)
+        self.assertIn("python3 tools/solo_followers_due.py", daily)
+        self.assertNotIn("cat .github/collector-wake.json", daily)
         retry = (ROOT / ".github/workflows/retry.yml").read_text()
-        self.assertIn("cron: '0 0-17,19-23 * * *'", retry)
+        self.assertIn("cron: '17 0-17,19-23 * * *'", retry)
         self.assertIn("timezone: 'America/New_York'", retry)
         self.assertIn("uses: ./.github/workflows/collect.yml", retry)
         self.assertIn('CURRENT: ${{ needs.collect.outputs.current }}', daily)

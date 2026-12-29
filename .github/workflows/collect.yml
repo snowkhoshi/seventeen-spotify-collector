@@ -7,6 +7,15 @@ on:
     # use a staggered fallback outside GitHub's busiest minute. Current dates skip collection.
     - cron: '11 18 * * *'
       timezone: 'America/New_York'
+    # Extra scope-limited rescue windows if both early scheduler events are delayed.
+    - cron: '23 19,22 * * *'
+      timezone: 'America/New_York'
+  # Independent, authorized external watchdog may wake collection without a new token.
+  # Only a main-branch change to the marker can trigger this; its contents are not executable.
+  push:
+    branches: [main]
+    paths:
+      - '.github/collector-wake.json'
   workflow_call:
     inputs:
       publish:
