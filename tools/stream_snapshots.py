@@ -10,7 +10,10 @@ def validate_snapshot(repo, kind, previous, report_date):
     if current["date"] != report_date or current["date"] <= previous["date"]:
         raise ValueError("Not a new eligible reporting date")
     tracks = current["tracks"]
-    releases = read(data / "catalog.json")[kind]
+    # The private pipeline and hosted validation must agree on the report-day catalog.
+    # run_due.py adds the private tools path before invoking this validator.
+    from catalog import collectable_releases
+    releases = collectable_releases(read(data / "catalog.json")[kind], report_date)
     expected = {tid for release in releases for tid in release["tracks"]}
     if not expected or not expected.issubset(tracks):
         raise ValueError("Expected track IDs are missing")
@@ -98,4 +101,3 @@ def collect(repo, kind, publish_enabled, report_date, log):
         return False
     finally:
         clean_ephemeral_checkout(repo, publish_enabled)
-
